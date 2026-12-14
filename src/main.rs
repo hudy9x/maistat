@@ -1,12 +1,16 @@
 //! maistat — menu bar CPU% / RAM% monitor for macOS. No dock icon, no windows.
+//! Click it to see running Dock apps with their own CPU % and memory.
+
+mod menu;
+mod procs;
 
 use std::cell::Cell;
 use std::mem::size_of;
 
 use block2::RcBlock;
 use objc2::MainThreadMarker;
-use objc2::sel;
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSMenu, NSMenuItem, NSStatusBar};
+use objc2::runtime::ProtocolObject;
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSMenu, NSStatusBar};
 use objc2_foundation::{NSString, NSTimer};
 
 const INTERVAL_SECS: f64 = 2.0;
@@ -106,17 +110,10 @@ fn main() {
     let item = NSStatusBar::systemStatusBar().statusItemWithLength(-1.0); // variable length
     let button = item.button(mtm).expect("status item button");
 
-    // Right/left click menu with Quit.
+    // Click menu: per-app usage (built lazily by the delegate when opened) + Quit.
     let menu = NSMenu::new(mtm);
-    let quit = unsafe {
-        NSMenuItem::initWithTitle_action_keyEquivalent(
-            mtm.alloc(),
-            &NSString::from_str("Quit maistat"),
-            Some(sel!(terminate:)),
-            &NSString::from_str("q"),
-        )
-    };
-    menu.addItem(&quit);
+    let delegate = menu::MenuDelegate::new(mtm);
+    menu.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     item.setMenu(Some(&menu));
 
     let total = total_mem();
