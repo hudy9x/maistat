@@ -16,15 +16,21 @@ unsafe extern "C" {
 /// Totals per responsible pid.
 #[derive(Default, Clone, Copy)]
 pub struct Usage {
-    /// Cumulative CPU time (ns) across the whole group.
-    pub cpu_ns: u64,
     /// Physical footprint in bytes (Activity Monitor's "Memory" column).
     pub mem: u64,
+}
+
+/// One process: who it counts toward and its cumulative CPU time (ns).
+#[derive(Clone, Copy)]
+struct Proc {
+    owner: libc::pid_t,
+    cpu_ns: u64,
 }
 
 pub struct Snapshot {
     pub at: Instant,
     pub groups: HashMap<libc::pid_t, Usage>,
+    procs: HashMap<libc::pid_t, Proc>,
 }
 
 #[allow(deprecated)] // libc points to the mach2 crate; not worth a dependency for one call.
@@ -45,6 +51,7 @@ pub fn sample() -> Snapshot {
     pids.truncate(n.max(0) as usize);
 
     let mut groups: HashMap<libc::pid_t, Usage> = HashMap::new();
+    let mut procs = HashMap::with_capacity(pids.len());
     for pid in pids {
         if pid <= 0 {
             continue;
@@ -59,18 +66,30 @@ pub fn sample() -> Snapshot {
             r if r > 0 => r,
             _ => pid,
         };
-        let g = groups.entry(owner).or_default();
-        g.cpu_ns += (ri.ri_user_time + ri.ri_system_time) * numer / denom;
-        g.mem += ri.ri_phys_footprint;
+        groups.entry(owner).or_default().mem += ri.ri_phys_footprint;
+        let cpu_ns = (ri.ri_user_time + ri.ri_system_time) * numer / denom;
+        procs.insert(pid, Proc { owner, cpu_ns });
     }
-    Snapshot { at, groups }
+    Snapshot { at, groups, procs }
 }
 
 /// CPU % (100 = one full core, like Activity Monitor) between two snapshots.
+///
+/// Summed per process, not from group totals: a helper that exits takes its whole
+/// lifetime of CPU time out of the total, which would hide everyone else's usage.
 pub fn cpu_pct(prev: &Snapshot, now: &Snapshot, pid: libc::pid_t) -> Option<f64> {
     let wall = now.at.duration_since(prev.at).as_nanos() as f64;
-    let (a, b) = (prev.groups.get(&pid)?, now.groups.get(&pid)?);
-    (wall > 0.0).then(|| b.cpu_ns.saturating_sub(a.cpu_ns) as f64 / wall * 100.0)
+    if wall <= 0.0 || !prev.groups.contains_key(&pid) || !now.groups.contains_key(&pid) {
+        return None;
+    }
+    let used: u64 = now
+        .procs
+        .iter()
+        .filter(|(_, p)| p.owner == pid)
+        // Started since `prev` (or a reused pid): all of its time is new.
+        .map(|(id, p)| prev.procs.get(id).map_or(p.cpu_ns, |old| p.cpu_ns.checked_sub(old.cpu_ns).unwrap_or(p.cpu_ns)))
+        .sum();
+    Some(used as f64 / wall * 100.0)
 }
 
 pub fn fmt_mem(bytes: u64) -> String {
@@ -81,6 +100,21 @@ pub fn fmt_mem(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exiting_helper_does_not_hide_the_rest() {
+        let snap = |at, procs: &[(libc::pid_t, u64)]| Snapshot {
+            at,
+            groups: HashMap::from([(1, Usage::default())]),
+            procs: procs.iter().map(|&(pid, ms)| (pid, Proc { owner: 1, cpu_ns: ms * 1_000_000 })).collect(),
+        };
+        let t0 = Instant::now();
+        let a = snap(t0, &[(1, 5_000), (2, 90_000)]);
+        // 1 used 500 ms, 2 exited, 3 is new with 250 ms.
+        let b = snap(t0 + std::time::Duration::from_secs(1), &[(1, 5_500), (3, 250)]);
+        assert_eq!(cpu_pct(&a, &b, 1), Some(75.0));
+        assert_eq!(cpu_pct(&a, &b, 42), None);
+    }
 
     #[test]
     fn samples_own_process() {

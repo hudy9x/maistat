@@ -1,17 +1,23 @@
-//! maistat — menu bar CPU% / RAM% monitor for macOS. No dock icon, no windows.
+//! maistat — menu bar CPU% / RAM% monitor for macOS. No dock icon, no main window.
 //! Click it to see running Dock apps with their own CPU % and memory.
 
-mod menu;
+mod draw;
+mod model;
+mod panel;
 mod procs;
+#[cfg(debug_assertions)]
+mod snapshot;
+mod view;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::mem::size_of;
 
 use block2::RcBlock;
 use objc2::MainThreadMarker;
-use objc2::runtime::ProtocolObject;
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSMenu, NSStatusBar};
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSStatusBar};
 use objc2_foundation::{NSString, NSTimer};
+
+use model::System;
 
 const INTERVAL_SECS: f64 = 2.0;
 
@@ -102,37 +108,46 @@ fn used_mem_pct(total: u64) -> Option<f64> {
     Some((pages * page) as f64 / total as f64 * 100.0)
 }
 
+/// Busy share of all cores between two tick readings; None if no time has passed.
+fn cpu_busy(prev: [u32; 4], now: [u32; 4]) -> Option<f64> {
+    let d: [u64; 4] = std::array::from_fn(|i| now[i].wrapping_sub(prev[i]) as u64);
+    let all: u64 = d.iter().sum();
+    (all > 0).then(|| (all - d[2]) as f64 / all as f64 * 100.0)
+}
+
 fn main() {
     let mtm = MainThreadMarker::new().expect("must run on main thread");
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
+    #[cfg(debug_assertions)]
+    if snapshot::run(mtm) {
+        return;
+    }
+
     let item = NSStatusBar::systemStatusBar().statusItemWithLength(-1.0); // variable length
     let button = item.button(mtm).expect("status item button");
-
-    // Click menu: per-app usage (built lazily by the delegate when opened) + Quit.
-    let menu = NSMenu::new(mtm);
-    let delegate = menu::MenuDelegate::new(mtm);
-    menu.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-    item.setMenu(Some(&menu));
+    let controller = panel::Controller::new(mtm, button.clone());
 
     let total = total_mem();
+    let sys = RefCell::new(System { total_mem: total, ..Default::default() });
     let prev = Cell::new(cpu_ticks().unwrap_or_default());
+    let first = Cell::new(true);
 
     let tick = RcBlock::new(move |_timer: std::ptr::NonNull<NSTimer>| {
-        let cpu = match cpu_ticks() {
-            Some(now) => {
-                let p = prev.replace(now);
-                let d: Vec<u32> = (0..4).map(|i| now[i].wrapping_sub(p[i])).collect();
-                let all: u64 = d.iter().map(|&x| x as u64).sum();
-                if all == 0 { 0.0 } else { (all - d[2] as u64) as f64 / all as f64 * 100.0 }
-            }
-            None => 0.0,
-        };
-        let ram = used_mem_pct(total).unwrap_or(0.0);
+        let mut sys = sys.borrow_mut();
+        // The first tick fires right away, too soon after `prev` to mean anything.
+        if !first.replace(false)
+            && let Some(now) = cpu_ticks()
+            && let Some(pct) = cpu_busy(prev.replace(now), now)
+        {
+            sys.push_cpu(pct);
+        }
+        sys.ram = used_mem_pct(total).unwrap_or(0.0);
         // Fixed-width digits so the item doesn't jitter.
-        let s = format!("CPU {:>2.0}%  RAM {:>2.0}%", cpu, ram);
+        let s = format!("CPU {:>2.0}%  RAM {:>2.0}%", sys.cpu, sys.ram);
         button.setTitle(&NSString::from_str(&s));
+        controller.set_system(&sys);
     });
 
     unsafe {
@@ -141,4 +156,17 @@ fn main() {
     }
 
     app.run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn busy_share() {
+        assert_eq!(cpu_busy([0; 4], [20, 10, 70, 0]), Some(30.0));
+        assert_eq!(cpu_busy([5; 4], [5; 4]), None);
+        // Counters wrap.
+        assert_eq!(cpu_busy([u32::MAX, 0, 0, 0], [49, 0, 50, 0]), Some(50.0));
+    }
 }
