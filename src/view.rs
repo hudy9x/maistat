@@ -268,7 +268,10 @@ impl PanelView {
 
     pub fn set_system(&self, sys: System) {
         self.ivars().state.borrow_mut().sys = sys;
-        self.setNeedsDisplay(true);
+        // This runs every tick, and AppKit would redraw even a hidden window.
+        if self.window().is_some_and(|w| w.isVisible()) {
+            self.setNeedsDisplay(true);
+        }
     }
 
     /// Apps whose icon has not been loaded yet.

@@ -38,7 +38,9 @@ pub fn run(mtm: MainThreadMarker) -> bool {
         .iter()
         .enumerate()
         .map(|(i, &(name, cpu, mb))| {
-            let path = NSString::from_str(&format!("/System/Applications/{name}.app"));
+            // Safari alone lives in /Applications.
+            let dir = if name == "Safari" { "/Applications" } else { "/System/Applications" };
+            let path = NSString::from_str(&format!("{dir}/{name}.app"));
             icons.push((i as Pid, NSWorkspace::sharedWorkspace().iconForFile(&path)));
             App { pid: i as Pid, name: name.into(), cpu: Some(cpu), mem: mb << 20 }
         })

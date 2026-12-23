@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>maistat: CPU and RAM in your Mac's menu bar</title>
+<meta name="description" content="A small macOS menu bar app that shows CPU and RAM, and which open app is using them.">
+<meta name="author" content="hudy9x">
+<meta property="og:title" content="maistat: CPU and RAM in your Mac's menu bar">
+<meta property="og:description" content="A small macOS menu bar app that shows CPU and RAM, and which open app is using them.">
+<link rel="icon" href="img/icon.png">
+<style>
+/* maistat panel, rebuilt in HTML at the app's real size (350 pt wide). Scale with --z. */
+.ms{--panel:#efeff1;--edge:rgba(0,0,0,.1);--card:#fff;--well:#ececef;--ink:#151517;--ink2:#6a6a70;--hover:#f3f3f5;
+  --pill:#151517;--pill-ink:#fff;--past:#c3c3ca;--rest:#dddde3;--thumb:#a3a3ab;
+  --s1:#1a5cc4;--s2:#337fe8;--s3:#5e9df1;--s4:#89b9f6;--cs:0 1px 1px rgba(20,22,30,.04),0 3px 8px rgba(20,22,30,.05);
+  zoom:var(--z,1);width:350px;padding:10px;border-radius:24px;background:var(--panel);color:var(--ink);text-align:left;
+  font:13px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+  box-shadow:0 0 0 .5px var(--edge),0 24px 60px rgba(20,32,26,.26),0 4px 12px rgba(20,32,26,.12);
+  transform-origin:50% 0;transition:opacity .16s,transform .22s cubic-bezier(.2,.9,.3,1),background-color .25s}
+.ms[data-theme=dark]{--panel:#1b1b1d;--edge:rgba(255,255,255,.16);--card:#2b2b2e;--well:#1f1f21;--ink:#f5f5f7;--ink2:#a3a3aa;--hover:#353539;
+  --pill:#f5f5f7;--pill-ink:#151517;--past:#5b5b62;--rest:#434348;--thumb:#85858d;--s1:#8cc0ff;--s2:#5a9ff5;--s3:#3b7fdb;--s4:#2c62ae;--cs:none}
+.ms.shut{opacity:0;transform:translateY(-6px) scale(.98);pointer-events:none}
+.ms *{box-sizing:border-box}
+.ms button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.ms :focus-visible{outline:2px solid var(--s2);outline-offset:-2px}
+.ms .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ms .c{position:relative;background:var(--card);border-radius:16px;box-shadow:var(--cs);padding:14px;min-width:0;transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s,background-color .25s}
+.ms[data-hi=cpu] .cpu,.ms[data-hi=ram] .ram,.ms[data-hi=apps] .apps,.ms[data-hi=row] .apps{transform:scale(1.035);box-shadow:0 0 0 2px #1cc53c,0 14px 34px rgba(12,70,30,.24);z-index:2}
+.ms[data-hi=apps] .apps,.ms[data-hi=row] .apps{transform:scale(1.02)}
+.ms [data-lv=ok]{--a:#1cc53c;--b:#33e766}.ms [data-lv=warn]{--a:#e2b008;--b:#f2dc0c}.ms [data-lv=bad]{--a:#e0393f;--b:#ff6f5c}
+.ms .top{display:flex;justify-content:space-between;height:32px}
+.ms .num{font-size:32px;line-height:32px;font-weight:600;letter-spacing:-.02em}
+.ms .num small{font-size:17px;font-weight:500;color:var(--ink2);letter-spacing:0;margin-left:1px}
+.ms .lv{display:flex;gap:5px;align-items:center;height:16px;font-size:12px;font-weight:500;color:var(--ink2)}
+.ms .lv::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--a)}
+.ms .viz{height:44px;margin:14px 0 12px;display:flex}
+.ms .hist{gap:2px}
+.ms .hist i{width:2.5px;height:100%;border-radius:1.25px;background:var(--well);display:flex;align-items:flex-end}
+.ms .hist i::before{content:"";width:100%;height:var(--h);min-height:3px;border-radius:1.25px;background:color-mix(in srgb,var(--a) var(--m),var(--past))}
+.ms .meter{align-items:center;gap:4px}
+.ms .fill{width:calc((100% - 11px)*var(--p));height:100%;border-radius:5px 12px 12px 5px;box-shadow:0 3px 12px color-mix(in srgb,var(--a) 35%,transparent);
+  background:repeating-linear-gradient(75deg,transparent 0 5px,rgba(255,255,255,.22) 5px 6.5px),linear-gradient(90deg,var(--a),var(--b));transition:width .5s cubic-bezier(.2,.8,.2,1)}
+.ms .thumb{flex:none;width:3px;height:34px;border-radius:2px;background:color-mix(in srgb,var(--a) 45%,var(--thumb))}
+.ms .rest{flex:1;height:100%;border-radius:12px 5px 5px 12px;background:var(--rest)}
+.ms .foot{display:flex;justify-content:space-between;font-size:12px;line-height:16px;color:var(--ink2);white-space:nowrap}
+.ms .foot b{font-weight:600;color:var(--ink)}
+.ms .apps{margin-top:8px;padding:12px 6px 6px}
+.ms .head{display:flex;justify-content:space-between;align-items:center;padding:0 6px 0 8px}
+.ms .head strong{font-size:15px;font-weight:600}
+.ms .tabs{display:flex;padding:3px;border-radius:99px;background:var(--well)}
+.ms .tabs button{width:53px;height:24px;border-radius:99px;font-size:12px;font-weight:600;color:var(--ink2);transition:background-color .15s,color .15s}
+.ms .tabs [aria-pressed=true]{background:var(--pill);color:var(--pill-ink)}
+.ms .strip{display:flex;gap:2px;height:28px;margin:12px 8px 8px;border-radius:9px;overflow:hidden}
+.ms .strip i{flex:var(--w) 1 0;min-width:3px;border-radius:2px;background:var(--c);transition:flex-grow .4s,opacity .15s}
+.ms .strip.f i:not(.on){opacity:.28}
+.ms .cap{display:flex;justify-content:space-between;padding:0 8px 8px;font-size:12px;line-height:16px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.ms .row{width:100%;height:36px;padding:0 8px;border-radius:10px;display:grid;grid-template-columns:22px 1fr 54px 64px;gap:0 9px;align-items:center;text-align:left}
+.ms .row.on{background:var(--hover)}
+.ms .row img{width:22px;height:22px;display:block}
+.ms .row span+span{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink2)}
+.ms[data-sort=ram] .row span:last-child,.ms[data-sort=cpu] .row span:nth-child(3){color:var(--ink);font-weight:600}
+.ms .quit{display:flex;justify-content:space-between;padding:14px 14px 2px;color:var(--ink2)}
+@media (prefers-reduced-motion:reduce){.ms,.ms *{transition:none!important}}
+
+:root{--ink:#121513;--ink2:#5f6863;--green:#1cc53c;--top:clamp(28px,7.4vh,72px)}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{color:var(--ink);background:#fff;font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:2px solid #337fe8;outline-offset:3px}
+
+.page{position:relative;min-height:max(100svh,680px);overflow:hidden}
+.wrap{max-width:1160px;min-height:inherit;margin:0 auto;padding:var(--top) 32px 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,480px);gap:44px}
+/* In front of the box, so the app seems to stand behind the hills. */
+.hills{position:absolute;z-index:3;left:50%;bottom:0;width:max(100%,1240px);height:auto;transform:translate(-50%,30%);display:block;pointer-events:none}
+
+/* Left */
+.copy{position:relative;z-index:4;align-self:start}
+.app-icon{width:80px;height:80px;margin-left:-8px;display:block;filter:drop-shadow(0 14px 18px rgba(28,197,60,.3))}
+h1{margin:14px 0 0;font-size:clamp(36px,3.7vw,50px);line-height:1.1;font-weight:600;letter-spacing:-.035em}
+h1 span{display:block;color:#7c8580}
+/* What maistat costs to run, drawn like the app's own meter */
+.light{margin:16px 0 0;font-size:13px;line-height:1.45;color:var(--ink2)}
+.light>span{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:18px;margin-bottom:7px}
+.light b{display:inline-flex;align-items:baseline;gap:5px;padding:5px 13px 6px;border-radius:6px 13px 13px 6px;color:#06240f;font-size:16px;font-weight:600;white-space:nowrap;
+  background:repeating-linear-gradient(75deg,transparent 0 6px,rgba(255,255,255,.2) 6px 8px),linear-gradient(90deg,#2ccb4b,#46ec76);box-shadow:0 5px 16px rgba(28,197,60,.32)}
+.light i{font-style:normal}
+.light strong{font-size:25px;line-height:1.1;font-weight:700;letter-spacing:-.025em}
+
+.feats{list-style:none;margin:22px 0 0;padding:0;display:grid;gap:5px;max-width:420px}
+.feats button{width:100%;text-align:left;border:0;background:none;color:var(--ink2);padding:7px 0;position:relative}
+.feats button::before{content:"";position:absolute;left:-12px;top:9px;bottom:9px;width:3px;border-radius:2px;background:transparent;transition:background-color .15s}
+.feats b{display:block;font-size:16px;font-weight:550;color:#3d4540}
+.feats small{display:block;font-size:13.5px;line-height:1.4;text-wrap:balance}
+.feats button:hover::before,.feats button:focus-visible::before,.feats .on::before{background:var(--green)}
+.feats button:hover b,.feats .on b{color:var(--ink)}
+
+.get{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+.btn{display:inline-flex;align-items:center;gap:9px;height:46px;padding:0 20px 0 17px;border-radius:13px;background:#eef2ef;color:var(--ink);font-size:15.5px;font-weight:550;text-decoration:none;white-space:nowrap;transition:background-color .15s}
+.btn:hover{background:#e1e8e3}
+.btn svg{width:17px;height:17px}
+.btn.main{background:#151517;color:#fff;box-shadow:0 8px 20px rgba(18,40,26,.2)}
+.btn.main:hover{background:#2d2f31}
+.more{margin-top:12px;font-size:12.5px;line-height:1.5;color:var(--ink2)}
+.more p{margin:0;text-wrap:pretty}
+.more svg{width:14px;height:14px;margin-right:4px;vertical-align:-2px}
+
+/* Right: the app, wrapped in a tinted box that runs down behind the hills */
+.box{position:relative;border-radius:30px 30px 0 0;padding-top:20px;display:flex;flex-direction:column;align-items:center;
+  background:radial-gradient(90% 46% at 12% 74%,#fbfdf6 0,rgba(251,253,246,0) 100%),linear-gradient(#cfe0d3,#dfeadd 60%,#e9f1e4)}
+.status{height:26px;margin-bottom:10px;padding:0 12px;border-radius:8px;display:flex;gap:12px;align-items:center;font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;background:rgba(255,255,255,.75)}
+.theme{position:absolute;top:17px;right:17px;width:32px;height:32px;border:0;border-radius:50%;background:rgba(255,255,255,.55);display:grid;place-items:center}
+.theme:hover{background:#fff}
+.theme svg{width:16px;height:16px;display:block}
+.front{position:absolute;top:32%;display:flex;flex-direction:column;align-items:center;gap:8px;font-weight:550;opacity:0;transition:opacity .16s;pointer-events:none}
+.front.on{opacity:1}
+.front img{width:72px;height:72px}
+
+@media (max-height:820px) and (min-width:900px){
+  .app-icon{width:60px;height:60px}h1{margin-top:8px;font-size:clamp(34px,3.4vw,44px)}
+  .light{margin-top:10px}.light>span{font-size:17px;margin-bottom:5px}.light strong{font-size:22px}.feats{margin-top:12px;grid-template-columns:1fr 1fr;gap:2px 14px;max-width:none}.feats b{font-size:15px}.feats small{font-size:13px}
+  .get{margin-top:14px}.btn{height:42px}.more{margin-top:9px}.box{padding-top:14px}.status{margin-bottom:8px}.theme{top:11px;right:11px}
+}
+@media (max-width:1080px){.wrap{gap:36px;padding-inline:24px}}
+@media (max-width:899px){
+  .wrap{display:flex;flex-direction:column;gap:0;max-width:560px;padding:28px 16px calc(max(100vw,1240px)*.17)}
+  .copy{display:contents}
+  .app-icon{width:68px;height:68px}h1{font-size:clamp(32px,9.2vw,46px)}
+  .box{order:1;margin-top:24px;border-radius:26px;padding-bottom:22px}
+  .feats{order:2;margin-top:22px;grid-template-columns:1fr 1fr;gap:4px 12px;max-width:none}.feats b{font-size:15px}.feats small{font-size:13px}
+  .get{order:3}.more{order:4}
+  .get,.more,.feats{position:relative;z-index:4}
+}
+@media (max-width:480px){.light i{flex-basis:100%}.get{flex-wrap:nowrap;gap:8px}.btn{flex:1;justify-content:center;padding:0 8px;gap:7px;font-size:15px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main class="page">
+  <div class="wrap">
+    <section class="copy">
+      <img class="app-icon" src="img/icon.png" alt="maistat" width="80" height="80">
+      <h1><span>CPU and RAM,</span>right in your menu bar.</h1>
+      <p class="light"><span><i>It barely uses either:</i> <b><strong>0.2%</strong>CPU</b> <b><strong>22 MB</strong>RAM</b></span>Measured with the panel closed, on an M1 Max (one core). Open: 2% and 37 MB.</p>
+      <ul class="feats">
+        <li><button data-show="cpu"><b>The last 60 seconds</b><small>CPU history, a new bar every two seconds.</small></button></li>
+        <li><button data-show="ram"><b>How much RAM is left</b><small>Green, then yellow, then red as it fills.</small></button></li>
+        <li><button data-show="apps"><b>Which app is using it</b><small>Sort your open apps by RAM or CPU.</small></button></li>
+        <li><button data-show="row"><b>One click to that app</b><small>Click a row and it comes to the front.</small></button></li>
+      </ul>
+      <div class="get">
+        <a class="btn main" href="https://github.com/hudy9x/maistat/releases/latest/download/maistat.zip"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8v8M4.6 6.6 8 10l3.4-3.4M2.5 13.6h11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Download for Mac</a>
+        <a class="btn" href="https://github.com/hudy9x/maistat"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>View on GitHub</a>
+      </div>
+      <div class="more">
+        <p>Free, 0.8 MB, for Apple silicon. On first open, allow it in System Settings, under Privacy &amp; Security.</p>
+        <p>Like it? <a href="https://github.com/hudy9x/maistat"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.2l2.06 4.3 4.74.62-3.47 3.27.88 4.7L8 11.8l-4.21 2.29.88-4.7L1.2 6.12l4.74-.62z" fill="#f0b90b" stroke="#c99400" stroke-width=".8" stroke-linejoin="round"/></svg>Star it on GitHub</a>. Made by <a href="https://hudy9x.com" rel="author">hudy9x</a>.</p>
+      </div>
+    </section>
+    <section class="box" aria-label="maistat demo with sample data">
+      <div class="status" id="status"></div>
+      <button class="theme" id="theme" aria-label="Show the demo in dark mode" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor"/></svg></button>
+      <div class="front" id="front" aria-live="polite"><img alt=""><span></span></div>
+      <div id="demo"></div>
+    </section>
+  </div>
+  <img class="hills" src="img/hills.webp" alt="" width="2880" height="960">
+</main>
+<script>
+// Interactive stand-in for the maistat panel. Sample numbers, same wording and behaviour as the app.
+function maistatDemo(root,{status,onSwitch,dir='img/'}={}){
+  const HIST=30,TOTAL=32;
+  const apps=[['Xcode',41.2,6349],['Safari',18.6,4198],['Photos',4.1,1700],['Music',2.3,824],['Notes',.4,412],['Finder',.1,236]]
+    .map(([name,cpu,mb])=>({name,cpu,ram:mb,c0:cpu,m0:mb}));
+  root.classList.add('ms');
+  root.innerHTML=`<div class="pair"><div class="c cpu"><div class="top"><div class="num"></div><div class="lv"></div></div><div class="viz hist">${'<i></i>'.repeat(HIST)}</div><div class="foot"><b>CPU</b><span>Last 60 s</span></div></div>
+  <div class="c ram"><div class="top"><div class="num"></div><div class="lv"></div></div><div class="viz meter"><div class="fill"></div><div class="thumb"></div><div class="rest"></div></div><div class="foot"><b>RAM</b><span></span></div></div></div>
+  <div class="c apps"><div class="head"><strong>Open apps</strong><div class="tabs"><button data-s="ram">RAM</button><button data-s="cpu">CPU</button></div></div><div class="strip"></div><div class="cap"><span></span><span></span></div><div class="list"></div></div>
+  <div class="quit"><span>Quit maistat</span><span>⌘Q</span></div>`;
+  const $=s=>root.querySelector(s),list=$('.list'),strip=$('.strip'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+  let sort='ram',hot=null,over=false,cpu=27,ram=80;
+  const base=[14,17,15,22,19,16,18,24,21,17,15,19,28,46,63,58,41,30,24,21,23,19,22,26,31,28,24,22,25,27],hist=[...base];
+  const mem=m=>m>=1024?(m/1024).toFixed(2)+' GB':Math.round(m)+' MB',pc=x=>x.toFixed(1)+'%';
+  const lv=(x,a,b)=>x<a?['ok','Normal']:x<b?['warn','High']:['bad','Critical'];
+  for(const a of apps){
+    const r=a.r=document.createElement('button');r.className='row';r.dataset.n=a.name;
+    r.innerHTML=`<img alt="" src="${dir}${a.name.toLowerCase()}.webp"><span>${a.name}</span><span></span><span></span>`;
+    a.b=document.createElement('i');a.b.dataset.n=a.name;
+  }
+  const order=()=>apps.sort((a,b)=>b[sort]-a[sort]);
+  function caption(){
+    const sum=apps.reduce((s,a)=>s+a[sort],0),f=sort==='ram'?mem:pc,a=apps.find(x=>x.name===hot),[l,r]=$('.cap').children;
+    l.textContent=a?a.name:`Total, ${apps.length} apps`+(sort==='cpu'?' (100% = 1 core)':'');
+    r.textContent=a?Math.round(a[sort]/sum*100)+'% of '+f(sum):f(sum);
+    strip.classList.toggle('f',!!a);
+    for(const x of apps)for(const e of[x.r,x.b])e.classList.toggle('on',x.name===hot);
+  }
+  function render(){
+    root.dataset.sort=sort;
+    if(status)status.innerHTML=`<span>CPU ${Math.round(cpu)}%</span><span>RAM ${Math.round(ram)}%</span>`;
+    [['.cpu',cpu,lv(cpu,60,85)],['.ram',ram,lv(ram,70,90)]].forEach(([s,v,[k,w]])=>{const c=$(s);c.dataset.lv=k;c.querySelector('.num').innerHTML=Math.round(v)+'<small>%</small>';c.querySelector('.lv').textContent=w});
+    $('.ram .foot span').textContent=(TOTAL*ram/100).toFixed(1)+` / ${TOTAL} GB`;$('.fill').parentNode.style.setProperty('--p',ram/100);
+    [...$('.hist').children].forEach((e,i)=>{e.style.setProperty('--h',hist[i]+'%');e.style.setProperty('--m',Math.min(100,Math.max(0,(i-HIST+11)*10))+'%')});
+    const y=new Map(apps.map(a=>[a,a.r.isConnected?a.r.offsetTop:null]));
+    apps.forEach((a,i)=>{
+      a.r.children[2].textContent=pc(a.cpu);a.r.children[3].textContent=mem(a.ram);
+      if(list.children[i]!==a.r)list.insertBefore(a.r,list.children[i]||null);
+      if(strip.children[i]!==a.b)strip.insertBefore(a.b,strip.children[i]||null);
+      a.b.style.setProperty('--w',a[sort]);a.b.style.setProperty('--c',`var(--s${Math.min(i+1,4)})`)});
+    if(!still)for(const a of apps){const d=y.get(a)===null?0:y.get(a)-a.r.offsetTop;if(d)a.r.animate([{transform:`translateY(${d}px)`},{transform:'none'}],{duration:240,easing:'cubic-bezier(.2,.8,.2,1)'})}
+    for(const b of root.querySelectorAll('.tabs button'))b.setAttribute('aria-pressed',b.dataset.s===sort);
+    caption();
+  }
+  const api={
+    sort(s){sort=s;order();render()},
+    theme(t){root.dataset.theme=t},
+    /** cpu | ram | apps | row | null */
+    show(part){part?root.dataset.hi=part:delete root.dataset.hi;hot=null;api.sort(part==='apps'?'cpu':'ram');if(part==='row'){hot=apps[1].name;caption()}},
+  };
+  root.querySelector('.tabs').onclick=e=>{const b=e.target.closest('button');if(b)api.sort(b.dataset.s)};
+  const point=e=>{const n=e.target.closest('[data-n]')?.dataset.n||null;if(n!==hot){hot=n;caption()}};
+  for(const el of[list,strip]){el.onpointerover=point;el.onpointerleave=()=>{hot=null;caption()}}
+  list.onpointerenter=()=>over=true;list.addEventListener('pointerleave',()=>over=false);
+  // The app closes its panel and brings the chosen app forward; reopen shortly after so the demo stays.
+  list.onclick=e=>{const r=e.target.closest('.row');if(!r)return;root.classList.add('shut');onSwitch?.(r.dataset.n);
+    setTimeout(()=>{root.classList.remove('shut');onSwitch?.(null)},1300)};
+  order();render();
+  setInterval(()=>{if(document.hidden)return;
+    cpu=Math.min(72,Math.max(8,cpu+(27-cpu)*.4+(Math.random()-.5)*14));ram=80+(Math.random()-.5)*1.4;hist.push(cpu);hist.shift();
+    for(const a of apps){a.cpu=a.c0*(1+(Math.random()-.5)*.3);a.ram=a.m0*(1+(Math.random()-.5)*.012)}
+    if(!over)order();render()},2000);
+  return api;
+}
+
+const $=id=>document.getElementById(id),front=$('front');
+const demo=maistatDemo($('demo'),{status:$('status'),onSwitch:n=>{
+  front.classList.toggle('on',!!n);if(!n)return;
+  front.children[0].src=document.querySelector(`.row[data-n="${n}"] img`).src;front.children[1].textContent=n+' is now in front';
+}});
+// Fit the panel between the top of the box and the highest hill, which may cover a sliver of its footer.
+function fit(){
+  const page=document.querySelector('.page'),w=page.clientWidth,h=page.clientHeight,box=document.querySelector('.box').getBoundingClientRect();
+  const top=document.querySelector('.wrap').offsetTop+parseFloat(getComputedStyle(document.querySelector('.wrap')).paddingTop)+56;
+  const z=w<900?Math.min(1,(box.width-24)/350):Math.min(1.3,(box.width-48)/350,Math.max(.76,(h-Math.max(w,1240)*.174-top+22)/544));
+  document.documentElement.style.setProperty('--z',z.toFixed(3));
+}
+fit();addEventListener('resize',fit);
+for(const b of document.querySelectorAll('[data-show]')){
+  const on=()=>{demo.show(b.dataset.show);document.querySelectorAll('.feats .on').forEach(x=>x.classList.remove('on'));b.classList.add('on')};
+  const off=()=>{demo.show(null);b.classList.remove('on')};
+  b.onpointerenter=e=>{if(e.pointerType!=='touch')on()};b.onpointerleave=e=>{if(e.pointerType!=='touch')off()};
+  b.onfocus=on;b.onblur=off;b.onclick=on;
+}
+$('theme').onclick=e=>{const d=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',d);demo.theme(d?'dark':'light')};
+</script>
+</body>
+</html>

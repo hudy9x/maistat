@@ -22,6 +22,11 @@ use crate::procs::{self, Snapshot};
 use crate::view::{Action, PanelView};
 
 const REFRESH_SECS: f64 = 1.5;
+unsafe extern "C" {
+    /// Returns free heap pages to the system (null = every zone).
+    fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+}
+
 /// CPU needs two samples; take the second one quickly after opening.
 const FIRST_REFRESH_SECS: f64 = 0.4;
 
@@ -196,6 +201,10 @@ impl Controller {
         iv.prev.replace(None);
         iv.closed_at.set(Some(Instant::now()));
         iv.panel.orderOut(None);
+        // Give back the icons and the window's bitmap; `open` rebuilds both.
+        iv.view.reset();
+        iv.panel.setFrame_display(rect(0.0, 0.0, 1.0, 1.0), false);
+        unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) };
         self.highlight_soon();
     }
 

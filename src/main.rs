@@ -133,6 +133,7 @@ fn main() {
     let sys = RefCell::new(System { total_mem: total, ..Default::default() });
     let prev = Cell::new(cpu_ticks().unwrap_or_default());
     let first = Cell::new(true);
+    let shown = RefCell::new(String::new());
 
     let tick = RcBlock::new(move |_timer: std::ptr::NonNull<NSTimer>| {
         let mut sys = sys.borrow_mut();
@@ -146,12 +147,16 @@ fn main() {
         sys.ram = used_mem_pct(total).unwrap_or(0.0);
         // Fixed-width digits so the item doesn't jitter.
         let s = format!("CPU {:>2.0}%  RAM {:>2.0}%", sys.cpu, sys.ram);
-        button.setTitle(&NSString::from_str(&s));
+        if *shown.borrow() != s {
+            button.setTitle(&NSString::from_str(&s)); // redraws the menu bar, so only on change
+            shown.replace(s);
+        }
         controller.set_system(&sys);
     });
 
     unsafe {
         let timer = NSTimer::scheduledTimerWithTimeInterval_repeats_block(INTERVAL_SECS, true, &tick);
+        timer.setTolerance(INTERVAL_SECS / 10.0); // lets macOS batch wake-ups
         timer.fire();
     }
 
