@@ -10,6 +10,7 @@
 <meta property="og:description" content="A small macOS menu bar app that shows CPU and RAM, and which open app is using them.">
 <link rel="icon" href="img/icon.png">
 <style>
+@property --a{syntax:"<color>";inherits:true;initial-value:#1cc53c}@property --b{syntax:"<color>";inherits:true;initial-value:#33e766}
 /* maistat panel, rebuilt in HTML at the app's real size (350 pt wide). Scale with --z. */
 .ms{--panel:#efeff1;--edge:rgba(0,0,0,.1);--card:#fff;--well:#ececef;--ink:#151517;--ink2:#6a6a70;--hover:#f3f3f5;
   --pill:#151517;--pill-ink:#fff;--past:#c3c3ca;--rest:#dddde3;--thumb:#a3a3ab;
@@ -25,7 +26,7 @@
 .ms button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 .ms :focus-visible{outline:2px solid var(--s2);outline-offset:-2px}
 .ms .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.ms .c{position:relative;background:var(--card);border-radius:16px;box-shadow:var(--cs);padding:14px;min-width:0;transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s,background-color .25s}
+.ms .c{position:relative;background:var(--card);border-radius:16px;box-shadow:var(--cs);padding:14px;min-width:0;transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s,background-color .25s,--a .5s,--b .5s}
 .ms[data-hi=cpu] .cpu,.ms[data-hi=ram] .ram,.ms[data-hi=apps] .apps,.ms[data-hi=row] .apps{transform:scale(1.035);box-shadow:0 0 0 2px #1cc53c,0 14px 34px rgba(12,70,30,.24);z-index:2}
 .ms[data-hi=apps] .apps,.ms[data-hi=row] .apps{transform:scale(1.02)}
 .ms [data-lv=ok]{--a:#1cc53c;--b:#33e766}.ms [data-lv=warn]{--a:#e2b008;--b:#f2dc0c}.ms [data-lv=bad]{--a:#e0393f;--b:#ff6f5c}
@@ -143,7 +144,7 @@ h1 span{display:block;color:#7c8580}
     <section class="copy">
       <img class="app-icon" src="img/icon.png" alt="maistat" width="80" height="80">
       <h1><span>CPU and RAM,</span>right in your menu bar.</h1>
-      <p class="light"><span><i>It barely uses either:</i> <b><strong>0.2%</strong>CPU</b> <b><strong>22 MB</strong>RAM</b></span>Measured with the panel closed, on an M1 Max (one core). Open: 2% and 37 MB.</p>
+      <p class="light"><span><i>It only uses</i> <b><strong>0.2%</strong>CPU</b> and <b><strong>22 MB</strong>RAM</b></span>Measured with the panel closed, on an M1 Max (one core). Open: 2% and 37 MB.</p>
       <ul class="feats">
         <li><button data-show="cpu"><b>The last 60 seconds</b><small>CPU history, a new bar every two seconds.</small></button></li>
         <li><button data-show="ram"><b>How much RAM is left</b><small>Green, then yellow, then red as it fills.</small></button></li>
@@ -181,6 +182,8 @@ function maistatDemo(root,{status,onSwitch,dir='img/'}={}){
   <div class="quit"><span>Quit maistat</span><span>⌘Q</span></div>`;
   const $=s=>root.querySelector(s),list=$('.list'),strip=$('.strip'),still=matchMedia('(prefers-reduced-motion:reduce)').matches;
   let sort='ram',hot=null,over=false,cpu=27,ram=80;
+  // RAM visits all three of the app's levels: a random other one every few seconds.
+  const RAM=[[46,64],[73,86],[92,97]];let zone=1,left=2;
   const base=[14,17,15,22,19,16,18,24,21,17,15,19,28,46,63,58,41,30,24,21,23,19,22,26,31,28,24,22,25,27],hist=[...base];
   const mem=m=>m>=1024?(m/1024).toFixed(2)+' GB':Math.round(m)+' MB',pc=x=>x.toFixed(1)+'%';
   const lv=(x,a,b)=>x<a?['ok','Normal']:x<b?['warn','High']:['bad','Critical'];
@@ -228,8 +231,8 @@ function maistatDemo(root,{status,onSwitch,dir='img/'}={}){
     setTimeout(()=>{root.classList.remove('shut');onSwitch?.(null)},1300)};
   order();render();
   setInterval(()=>{if(document.hidden)return;
-    cpu=Math.min(72,Math.max(8,cpu+(27-cpu)*.4+(Math.random()-.5)*14));ram=80+(Math.random()-.5)*1.4;hist.push(cpu);hist.shift();
-    for(const a of apps){a.cpu=a.c0*(1+(Math.random()-.5)*.3);a.ram=a.m0*(1+(Math.random()-.5)*.012)}
+    cpu=Math.min(72,Math.max(8,cpu+(27-cpu)*.4+(Math.random()-.5)*14));if(--left>0)ram+=(Math.random()-.5)*1.2;else{zone=(zone+1+(Math.random()*2|0))%3;left=2;const[a,b]=RAM[zone];ram=a+1+Math.random()*(b-a-2)}hist.push(cpu);hist.shift();
+    for(const a of apps){a.cpu=a.c0*(1+(Math.random()-.5)*.3);a.ram=a.m0*ram/80*(1+(Math.random()-.5)*.012)}
     if(!over)order();render()},2000);
   return api;
 }
